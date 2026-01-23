@@ -3,6 +3,8 @@ import Header from "@/components/Header";
 import { getYields } from "@/lib/yields";
 import { DM_Sans } from "next/font/google";
 
+export const revalidate = 300; // seconds (5 minutes)
+
 const dmSans = DM_Sans({
   subsets: ["latin"],
   weight: ["400", "500", "700"],
