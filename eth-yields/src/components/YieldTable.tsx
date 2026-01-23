@@ -32,63 +32,67 @@ export default function YieldTable({ opportunities }: Props) {
 
   return (
     <section className="mx-auto max-w-6xl px-6 pb-20">
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <div>
-          <label className="mb-1 block text-sm text-zinc-400">Protocol</label>
-          <select
-            className="rounded border border-zinc-800 bg-zinc-900 px-3 py-2"
-            value={protocol}
-            onChange={(e) => setProtocol(e.target.value)}
-          >
-            {protocols.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
-        </div>
+      {/* Filter Section */}
+      <div className="mb-4 rounded-xl border-2 border-violet-200/50 bg-violet-100/40 p-4 backdrop-blur-sm shadow-lg">
+        <div className="flex flex-wrap items-end gap-3">
+          <div>
+            <label className="mb-1 block text-sm font-medium text-slate-800">Protocol</label>
+            <select
+              className="rounded-lg border-2 border-violet-200/50 bg-white/90 px-3 py-2 text-slate-800 font-medium focus:outline-none focus:border-violet-400 transition-colors"
+              value={protocol}
+              onChange={(e) => setProtocol(e.target.value)}
+            >
+              {protocols.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </div>
 
-        <div>
-          <label className="mb-1 block text-sm text-zinc-400">Min APY</label>
-          <input
-            type="number"
-            className="w-32 rounded border border-zinc-800 bg-zinc-900 px-3 py-2"
-            value={minApy}
-            min={0}
-            step={0.1}
-            onChange={(e) => setMinApy(Number(e.target.value))}
-          />
-        </div>
+          <div>
+            <label className="mb-1 block text-sm font-medium text-slate-800">Min APY (%)</label>
+            <input
+              type="number"
+              className="w-32 rounded-lg border-2 border-violet-200/50 bg-white/90 px-3 py-2 text-slate-800 font-medium focus:outline-none focus:border-violet-400 transition-colors"
+              value={minApy}
+              min={0}
+              step={0.1}
+              onChange={(e) => setMinApy(Number(e.target.value))}
+            />
+          </div>
 
-        <div className="ml-auto text-sm text-zinc-500">
-          Showing {rows.length} of {opportunities.length}
+          <div className="ml-auto text-sm font-medium text-slate-700">
+            Showing {rows.length} of {opportunities.length}
+          </div>
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded border border-zinc-800">
+      {/* Table Section */}
+      <div className="overflow-x-auto rounded-xl border-2 border-violet-200/50 bg-violet-100/40 backdrop-blur-sm shadow-lg">
         <table className="w-full border-collapse text-left">
-          <thead className="bg-zinc-900">
+          <thead className="bg-violet-200/50">
             <tr>
-              <th className="px-4 py-3">Protocol</th>
-              <th className="px-4 py-3">Yield Product</th>
-              <th className="px-4 py-3">TVL</th>
-              <th className="px-4 py-3">APY</th>
-              <th className="px-4 py-3">Link</th>
+              <th className="px-4 py-3 font-bold text-slate-900">Protocol</th>
+              <th className="px-4 py-3 font-bold text-slate-900">Yield Product</th>
+              <th className="px-4 py-3 font-bold text-slate-900">TVL</th>
+              <th className="px-4 py-3 font-bold text-slate-900">APY</th>
+              <th className="px-4 py-3 font-bold text-slate-900">Link</th>
             </tr>
           </thead>
           <tbody>
-          {rows.map((r, index) => (
-  <tr
-    key={`${r.protocol}-${r.product}-${index}`}
-    className="border-t border-zinc-800"
-  >          
-                <td className="px-4 py-3 font-medium">{r.protocol}</td>
-                <td className="px-4 py-3">{r.product}</td>
-                <td className="px-4 py-3">{formatUsd(r.tvlUsd)}</td>
-                <td className="px-4 py-3">{r.apyPct.toFixed(1)}%</td>
+            {rows.map((r) => (
+              <tr
+                key={`${r.protocol}-${r.product}`}
+                className="border-t-2 border-violet-200/30 hover:bg-white/30 transition-colors"
+              >
+                <td className="px-4 py-3 font-semibold text-slate-900">{r.protocol}</td>
+                <td className="px-4 py-3 text-slate-800">{r.product}</td>
+                <td className="px-4 py-3 text-slate-800">{formatUsd(r.tvlUsd)}</td>
+                <td className="px-4 py-3 font-medium text-slate-800">{r.apyPct.toFixed(1)}%</td>
                 <td className="px-4 py-3">
                   <a
-                    className="text-violet-400 hover:underline"
+                    className="text-violet-600 hover:text-violet-700 font-medium hover:underline transition-colors"
                     href={r.url}
                     target="_blank"
                     rel="noreferrer"
@@ -100,8 +104,8 @@ export default function YieldTable({ opportunities }: Props) {
             ))}
 
             {rows.length === 0 && (
-              <tr className="border-t border-zinc-800">
-                <td colSpan={5} className="px-4 py-6 text-zinc-500">
+              <tr className="border-t-2 border-violet-200/30">
+                <td colSpan={5} className="px-4 py-6 text-center text-slate-600 font-medium">
                   No opportunities match your filters.
                 </td>
               </tr>
