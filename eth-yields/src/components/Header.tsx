@@ -36,7 +36,7 @@ export default function Header({ updatedAt }: HeaderProps) {
           href="/yield-sources"
           className="text-sm font-medium text-slate-700 hover:text-violet-600 transition-colors"
         >
-          Yield Sources
+          Farms
         </Link>
 
         <div className="text-sm text-slate-600 font-medium">
