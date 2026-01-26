@@ -21,15 +21,15 @@ export type Opportunity = {
     {
       product: "hgETH",
       name: "High Gain Vault",
-      tvlUsd: 58_000_000, // $58M
-      apyPct: 9.6, // 9.6%
+      tvlUsd: 54_000_000, // $58M
+      apyPct: 6, // 9.6%
       url: "https://kerneldao.com/kelp/gain/growth-vault/",
     },
     {
       product: "agETH",
       name: "Airdrop Gain Vault",
-      tvlUsd: 42_600_000, // $42.6M
-      apyPct: 7.22, // 7.22%
+      tvlUsd: 40_600_000, // $42.6M
+      apyPct: 8.85, // 7.22%
       url: "https://kerneldao.com/kelp/gain/airdrop-gain/",
     },
   ];

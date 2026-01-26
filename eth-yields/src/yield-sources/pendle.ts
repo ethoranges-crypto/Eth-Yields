@@ -1,5 +1,5 @@
 // src/yield-sources/pendle.ts
-// Pendle PT market data (Ethereum mainnet) for a small allowlist of underlyings.
+// Pendle PT market data (Ethereum mainnet) - OPTIMIZED VERSION
 
 export type Opportunity = {
   protocol: string;
@@ -10,36 +10,27 @@ export type Opportunity = {
 };
 
 export type YieldsResponse = {
-  updatedAt: string; // ISO string
+  updatedAt: string;
   opportunities: Opportunity[];
 };
 
 type PendleMarket = {
   chainId: number;
   address: string;
-
-  // Pendle returns expiry as ISO string in your sample
   expiry?: string | null;
-
-  // What we should match on (exists in your sample)
   simpleSymbol?: string;
   simpleName?: string;
-
-  // TVL in your sample lives under liquidity.usd
   liquidity?: { usd?: number };
-
-  // PT yield in your sample exists as impliedApy (fraction)
   impliedApy?: number;
-
-  // Optional nested shapes we might use for labels
   sy?: { proSymbol?: string; simpleSymbol?: string };
   pt?: { symbol?: string };
 };
 
 const PENDLE_CORE_BASE = "https://api-v2.pendle.finance/core";
 
-// Your allowlist
-// Removed fixed allowlist - now accepting all ETH-denominated markets
+// CACHE: Store results for 5 minutes to avoid repeated API calls
+let pendleCache: { data: YieldsResponse; timestamp: number } | null = null;
+const CACHE_TTL = 5 * 60 * 1000; // 5 minutes in milliseconds
 
 async function fetchJson<T>(url: string, opts?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -62,55 +53,67 @@ function expiryDate(iso?: string | null): string | undefined {
   return d.toISOString().slice(0, 10);
 }
 
+function isExpired(expiry?: string | null): boolean {
+  if (!expiry) return false;
+  const expiryDate = new Date(expiry);
+  const now = new Date();
+  return expiryDate < now;
+}
+
+// OPTIMIZED: Fetch in parallel and filter early
 async function fetchAllMainnetMarkets(): Promise<PendleMarket[]> {
-  const limit = 100; // Max limit that works
-  let skip = 0;
-  let allMarkets: PendleMarket[] = [];
-  let hasMore = true;
+  const limit = 100;
+  const maxPages = 3; // Reduced from 5 to 4 since page 5 is empty
   
-  console.log(`🔄 Starting to fetch all Pendle markets with pagination...`);
+  console.log(`🔄 Fetching first ${maxPages} pages of Pendle markets in parallel...`);
   
-  while (hasMore) {
+  // Fetch multiple pages at once (MUCH FASTER!)
+  const pagePromises = Array.from({ length: maxPages }, (_, i) => {
+    const skip = i * limit;
+    // Simple URL without order_by - API doesn't support it
     const url = `${PENDLE_CORE_BASE}/v1/1/markets?limit=${limit}&skip=${skip}`;
+    return fetchJson<any>(url).catch(err => {
+      // Silently handle errors - just return empty results
+      return { results: [] };
+    });
+  });
+  
+  const results = await Promise.all(pagePromises);
+  
+  // Get all markets first
+  const allRawMarkets = results.flatMap(data => data.results ?? []);
+  console.log(`📊 Fetched ${allRawMarkets.length} total markets from Pendle`);
+  
+  // Filter for ETH markets with meaningful TVL
+  const allMarkets = allRawMarkets.filter(m => {
+    // Must be on Ethereum mainnet
+    if (m.chainId !== 1) return false;
     
-    try {
-      const data = await fetchJson<any>(url);
-      
-      if (data?.results && Array.isArray(data.results)) {
-        const fetchedCount = data.results.length;
-        allMarkets.push(...data.results);
-        
-        console.log(`✅ Fetched ${fetchedCount} markets (total so far: ${allMarkets.length}/${data.total || '?'})`);
-        
-        // Check if we've fetched everything
-        if (fetchedCount < limit || allMarkets.length >= (data.total || Infinity)) {
-          hasMore = false;
-          console.log(`🏁 Finished! Fetched all ${allMarkets.length} markets`);
-        } else {
-          skip += limit;
-        }
-      } else {
-        hasMore = false;
-        console.error(`❌ Unexpected response format`);
-      }
-    } catch (e) {
-      hasMore = false;
-      console.error(`❌ Failed fetching markets at skip=${skip}:`, e instanceof Error ? e.message : 'Unknown error');
-      
-      // If we already have some markets, return them instead of failing completely
-      if (allMarkets.length > 0) {
-        console.log(`⚠️ Returning ${allMarkets.length} markets fetched before error`);
-        break;
-      }
-      throw new Error("Failed to fetch Pendle markets");
-    }
-  }
+    // Must contain "ETH" in the symbol
+    const label = (m.simpleSymbol ?? m.sy?.proSymbol ?? m.sy?.simpleSymbol ?? "").toLowerCase();
+    if (!label.includes("eth")) return false;
+    
+    // Must not be expired
+    if (isExpired(m.expiry)) return false;
+    
+    // Must have at least $10k TVL (filters out tiny/dead markets)
+    const tvl = m.liquidity?.usd ?? 0;
+    return tvl > 10_000;
+  });
+  
+  console.log(`✅ Found ${allMarkets.length} active ETH markets with TVL > $10k`);
+  
+  // Sort by TVL descending since API doesn't do it for us
+  allMarkets.sort((a, b) => {
+    const tvlA = a.liquidity?.usd ?? 0;
+    const tvlB = b.liquidity?.usd ?? 0;
+    return tvlB - tvlA;
+  });
   
   return allMarkets;
 }
 
 function marketUnderlyingLabel(m: PendleMarket): string | undefined {
-  // Match what your sample actually provides
   return m.simpleSymbol ?? m.sy?.proSymbol ?? m.sy?.simpleSymbol;
 }
 
@@ -119,34 +122,19 @@ function marketTvlUsd(m: PendleMarket): number {
   return typeof tvl === "number" && Number.isFinite(tvl) ? tvl : 0;
 }
 
-function isExpired(expiry?: string | null): boolean {
-  if (!expiry) return false;
-  const expiryDate = new Date(expiry);
-  const now = new Date();
-  return expiryDate < now;
-}
-
-function isTargetMarket(m: PendleMarket, targetChainId: number): boolean {
-  if (m.chainId !== targetChainId) return false;
-  const label = marketUnderlyingLabel(m);
-  if (!label) return false;
-  
-  // Accept all markets where the underlying contains "ETH"
-  // This captures stETH, rETH, eETH, weETH, pufETH, etc.
-  const labelLower = label.toLowerCase();
-  return labelLower.includes("eth");
-}
-
 export async function getPendleYields(chainId: number = 1): Promise<YieldsResponse> {
+  // CHECK CACHE FIRST - if we called this recently, return cached data
+  if (pendleCache && Date.now() - pendleCache.timestamp < CACHE_TTL) {
+    console.log("✅ Returning cached Pendle data (no API call needed)");
+    return pendleCache.data;
+  }
+
+  console.log("🔄 Fetching fresh Pendle data...");
+
+  // Fetch markets (now much faster with parallel fetch + filtering)
   const markets = await fetchAllMainnetMarkets();
 
-  console.log(`📊 Total markets fetched: ${markets.length}`);
-const ethMarkets = markets
-.filter(m => isTargetMarket(m, chainId))
-.filter(m => !isExpired(m.expiry)); // Remove expired markets
-console.log(`🎯 ETH markets after filtering: ${ethMarkets.length}`);
-
-  const opportunities: Opportunity[] = ethMarkets
+  const opportunities: Opportunity[] = markets
     .map((m) => {
       const label = marketUnderlyingLabel(m) ?? "Unknown";
       const exp = expiryDate(m.expiry);
@@ -164,8 +152,15 @@ console.log(`🎯 ETH markets after filtering: ${ethMarkets.length}`);
     })
     .sort((a, b) => b.tvlUsd - a.tvlUsd);
 
-  return {
+  const result = {
     updatedAt: new Date().toISOString(),
     opportunities,
   };
+
+  // Store in cache for next time
+  pendleCache = { data: result, timestamp: Date.now() };
+  
+  console.log(`📊 Returning ${opportunities.length} Pendle opportunities`);
+
+  return result;
 }
