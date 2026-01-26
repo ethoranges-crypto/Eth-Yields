@@ -1,3 +1,4 @@
+// src/components/Header.tsx
 import Link from "next/link";
 import { DM_Sans } from "next/font/google";
 
@@ -7,7 +8,7 @@ const dmSans = DM_Sans({
 });
 
 type HeaderProps = {
-  updatedAt?: string; // ISO timestamp
+  updatedAt?: string; // ISO timestamp - now optional
 };
 
 function minsAgo(updatedAt?: string) {
@@ -23,13 +24,13 @@ export default function Header({ updatedAt }: HeaderProps) {
   return (
     <header className={`border-b-2 border-violet-200/50 bg-violet-100/80 backdrop-blur-md ${dmSans.className}`}>
       <div className="mx-auto flex max-w-6xl items-center gap-6 px-6 py-4">
-        <Link href="/" className="flex items-center gap-2 font-bold text-slate-800">
+        {/* Logo only - no text */}
+        <Link href="/" className="flex items-center">
           <img 
             src="/logo.png" 
-            alt="ETH Yields Logo" 
-            className="h-8 w-8 object-contain"
+            alt="ETH Yields" 
+            className="h-16 w-auto object-contain hover:opacity-90 transition-opacity"
           />
-          <span>ETH YIELDS</span>
         </Link>
 
         <Link
@@ -39,9 +40,12 @@ export default function Header({ updatedAt }: HeaderProps) {
           Farms
         </Link>
 
-        <div className="text-sm text-slate-600 font-medium">
-          Updated: {m === null ? "—" : `${m}m`} ago
-        </div>
+        {/* Only show update time if we have it (i.e., on yield-sources page) */}
+        {updatedAt && (
+          <div className="text-sm text-slate-600 font-medium">
+            Updated: {m === null ? "—" : `${m}m`} ago
+          </div>
+        )}
 
         <div className="ml-auto flex items-center gap-4 text-sm font-medium">
           <a

@@ -75,8 +75,8 @@ export default function YieldTable({ opportunities }: Props) {
             <tr>
               <th className="px-4 py-3 font-bold text-slate-900">Protocol</th>
               <th className="px-4 py-3 font-bold text-slate-900">Yield Product</th>
-              <th className="px-4 py-3 font-bold text-slate-900">TVL</th>
               <th className="px-4 py-3 font-bold text-slate-900">APY</th>
+              <th className="px-4 py-3 font-bold text-slate-900">TVL</th>
               <th className="px-4 py-3 font-bold text-slate-900">Link</th>
             </tr>
           </thead>
@@ -88,8 +88,8 @@ export default function YieldTable({ opportunities }: Props) {
               >
                 <td className="px-4 py-3 font-semibold text-slate-900">{r.protocol}</td>
                 <td className="px-4 py-3 text-slate-800">{r.product}</td>
-                <td className="px-4 py-3 text-slate-800">{formatUsd(r.tvlUsd)}</td>
                 <td className="px-4 py-3 font-medium text-slate-800">{r.apyPct.toFixed(1)}%</td>
+                <td className="px-4 py-3 text-slate-800">{formatUsd(r.tvlUsd)}</td>
                 <td className="px-4 py-3">
                   <a
                     className="text-violet-600 hover:text-violet-700 font-medium hover:underline transition-colors"

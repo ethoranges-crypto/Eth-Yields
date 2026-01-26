@@ -1,6 +1,6 @@
+// src/app/page.tsx
 import Link from "next/link";
 import Header from "@/components/Header";
-import { getYields } from "@/lib/yields";
 import { DM_Sans } from "next/font/google";
 
 export const revalidate = 300; // seconds (5 minutes)
@@ -19,7 +19,9 @@ export const metadata = {
 };
 
 export default async function Home() {
-    const { updatedAt } = await getYields();
+  // REMOVED: const { updatedAt } = await getYields();
+  // We don't need to fetch all yields just for the homepage!
+  
   return (
     <main className={`min-h-screen relative overflow-hidden ${dmSans.className}`}>
       {/* Background Image - Full Visibility */}
@@ -38,7 +40,8 @@ export default async function Home() {
       
       {/* Content with higher z-index */}
       <div className="relative z-10">
-        <Header updatedAt={updatedAt} />
+        {/* Pass undefined for updatedAt - Header will handle it */}
+        <Header updatedAt={undefined} />
 
         {/* HERO */}
         <section className="mx-auto max-w-6xl px-6 py-16">
@@ -47,7 +50,7 @@ export default async function Home() {
               The Ultimate Productive Asset
             </h1>
             <p className="mt-4 text-lg text-slate-700">
-            Ethereum is the “digital oil” of the onchain economy — a productive asset that earns yield by powering transactions, securing the network, and serving as core collateral across DeFi.
+            Ethereum is the "digital oil" of the onchain economy — a productive asset that earns yield by powering transactions, securing the network, and serving as core collateral across DeFi.
             As global digital activity moves onchain, ETH uniquely captures this demand, giving it asymmetric long-term upside. <br /><br />In English, farming ETH will generate outsized dollar denominated yields over time.
             </p>
 
