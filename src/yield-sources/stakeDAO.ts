@@ -18,16 +18,25 @@ export type Opportunity = {
 
   type StakeDAOStrategy = {
     name: string;
+    // strategy.tvl = StakeDAO-deposited portion only; gauge.totalSupplyUsd = full gauge TVL
     tvl?: number;
+    gauge?: {
+      totalSupplyUsd?: string | number;
+    };
     apr?: {
       current?: {
         total?: number;
       };
     };
+    // tradingApy + sum(rewards[*].apr at max CRV boost) = total max APY shown on StakeDAO UI
+    tradingApy?: number;
+    rewards?: Array<{
+      apr?: number;
+      token?: { symbol?: string };
+    }>;
     minApr?: number;
     maxApr?: number;
     address?: string;
-    gauge?: string;
   };
 
   // StakeDAO API endpoint - fetching from GitHub
@@ -68,14 +77,30 @@ export type Opportunity = {
   }
 
   function strategyTvlUsd(strategy: StakeDAOStrategy): number {
+    // gauge.totalSupplyUsd is the full gauge TVL (all depositors) — matches what StakeDAO shows.
+    // strategy.tvl is only the StakeDAO-deposited portion and understates the true TVL.
+    const gaugeUsd = strategy.gauge?.totalSupplyUsd;
+    const parsed = typeof gaugeUsd === "string" ? parseFloat(gaugeUsd) : gaugeUsd;
+    if (typeof parsed === "number" && Number.isFinite(parsed) && parsed > 0) return parsed;
+    // Fall back to strategy.tvl if gauge data is missing
     const tvl = strategy.tvl;
     return typeof tvl === "number" && Number.isFinite(tvl) ? tvl : 0;
   }
 
   function strategyAprPct(strategy: StakeDAOStrategy): number {
-    // Use current.total if available, otherwise fall back to minApr
-    const apr = strategy.apr?.current?.total ?? strategy.minApr;
-    return typeof apr === "number" && Number.isFinite(apr) ? apr : 0;
+    // Sum all active reward APRs (at max CRV boost) plus trading fees — this is the maximum
+    // total APY shown on the StakeDAO UI. apr.current.total reflects only the current
+    // (often sub-optimal) boost level and understates the displayed APY.
+    const tradingApy = strategy.tradingApy ?? 0;
+    const rewardsApr = (strategy.rewards ?? []).reduce((sum, r) => {
+      const apr = r.apr;
+      return sum + (typeof apr === "number" && Number.isFinite(apr) ? apr : 0);
+    }, 0);
+    const total = rewardsApr + tradingApy;
+    if (total > 0) return total;
+    // Fall back to current.total → minApr if rewards array is absent
+    const fallback = strategy.apr?.current?.total ?? strategy.minApr;
+    return typeof fallback === "number" && Number.isFinite(fallback) ? fallback : 0;
   }
 
   function isValidStakeDAOStrategy(strategy: StakeDAOStrategy): boolean {
