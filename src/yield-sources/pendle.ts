@@ -32,13 +32,24 @@ const PENDLE_CORE_BASE = "https://api-v2.pendle.finance/core";
 let pendleCache: { data: YieldsResponse; timestamp: number } | null = null;
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes in milliseconds
 
-async function fetchJson<T>(url: string, opts?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    ...opts,
-    headers: { accept: "application/json", ...(opts?.headers ?? {}) },
-  });
-  if (!res.ok) throw new Error(`Pendle fetch failed ${res.status} for ${url}`);
-  return (await res.json()) as T;
+function log(message: string, data?: unknown): void {
+  console.log(`[${new Date().toISOString()}] [Pendle] ${message}`, data ?? "");
+}
+
+async function fetchJson<T>(url: string, opts?: RequestInit, timeoutMs = 10_000): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      ...opts,
+      headers: { accept: "application/json", ...(opts?.headers ?? {}) },
+    });
+    if (!res.ok) throw new Error(`Pendle fetch failed ${res.status} for ${url}`);
+    return (await res.json()) as T;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function asPct(x: number | undefined): number {
@@ -65,7 +76,7 @@ async function fetchAllMainnetMarkets(): Promise<PendleMarket[]> {
   const limit = 100;
   const maxPages = 3; // Reduced from 5 to 4 since page 5 is empty
   
-  console.log(`🔄 Fetching first ${maxPages} pages of Pendle markets in parallel...`);
+  log(`Fetching first ${maxPages} pages of Pendle markets in parallel`);
   
   // Fetch multiple pages at once (MUCH FASTER!)
   const pagePromises = Array.from({ length: maxPages }, (_, i) => {
@@ -82,7 +93,7 @@ async function fetchAllMainnetMarkets(): Promise<PendleMarket[]> {
   
   // Get all markets first
   const allRawMarkets = results.flatMap(data => data.results ?? []);
-  console.log(`📊 Fetched ${allRawMarkets.length} total markets from Pendle`);
+  log(`Fetched ${allRawMarkets.length} total markets`);
   
   // Filter for ETH markets with meaningful TVL
   const allMarkets = allRawMarkets.filter(m => {
@@ -101,7 +112,7 @@ async function fetchAllMainnetMarkets(): Promise<PendleMarket[]> {
     return tvl > 10_000;
   });
   
-  console.log(`✅ Found ${allMarkets.length} active ETH markets with TVL > $10k`);
+  log(`${allMarkets.length} active ETH markets with TVL > $10k`);
   
   // Sort by TVL descending since API doesn't do it for us
   allMarkets.sort((a, b) => {
@@ -125,11 +136,11 @@ function marketTvlUsd(m: PendleMarket): number {
 export async function getPendleYields(chainId: number = 1): Promise<YieldsResponse> {
   // CHECK CACHE FIRST - if we called this recently, return cached data
   if (pendleCache && Date.now() - pendleCache.timestamp < CACHE_TTL) {
-    console.log("✅ Returning cached Pendle data (no API call needed)");
+    log("Returning cached data (no API call needed)");
     return pendleCache.data;
   }
 
-  console.log("🔄 Fetching fresh Pendle data...");
+  log("Fetching fresh data");
 
   // Fetch markets (now much faster with parallel fetch + filtering)
   const markets = await fetchAllMainnetMarkets();
@@ -160,7 +171,7 @@ export async function getPendleYields(chainId: number = 1): Promise<YieldsRespon
   // Store in cache for next time
   pendleCache = { data: result, timestamp: Date.now() };
   
-  console.log(`📊 Returning ${opportunities.length} Pendle opportunities`);
+  log(`Returning ${opportunities.length} opportunities`);
 
   return result;
 }

@@ -15,21 +15,22 @@ export type Opportunity = {
   };
   
   // Note: Kernel DAO does not currently expose a public API for Gain vault data.
-  // These values are based on current market data and should be updated periodically.
-  
+  // These values are hardcoded and should be updated periodically to reflect current market data.
+  // Last manually updated: 2025-01-01 — verify figures at https://kerneldao.com/kelp/gain before updating.
+
   const HARDCODED_VAULTS = [
     {
       product: "hgETH",
       name: "High Gain Vault",
-      tvlUsd: 54_000_000, // $58M
-      apyPct: 6, // 9.6%
+      tvlUsd: 54_000_000,
+      apyPct: 6,
       url: "https://kerneldao.com/kelp/gain/growth-vault/",
     },
     {
       product: "agETH",
       name: "Airdrop Gain Vault",
-      tvlUsd: 40_600_000, // $42.6M
-      apyPct: 8.85, // 7.22%
+      tvlUsd: 40_600_000,
+      apyPct: 8.85,
       url: "https://kerneldao.com/kelp/gain/airdrop-gain/",
     },
   ];

@@ -1,6 +1,8 @@
 // src/yield-sources/stakeDAO.ts
 // StakeDAO Curve strategies v2 (Ethereum mainnet)
 
+import { unstable_cache } from 'next/cache';
+
 export type Opportunity = {
     protocol: string;
     product: string;
@@ -8,12 +10,12 @@ export type Opportunity = {
     apyPct: number;
     url: string;
   };
-  
+
   export type YieldsResponse = {
     updatedAt: string;
     opportunities: Opportunity[];
   };
-  
+
   type StakeDAOStrategy = {
     name: string;
     tvl?: number;
@@ -27,10 +29,10 @@ export type Opportunity = {
     address?: string;
     gauge?: string;
   };
-  
+
   // StakeDAO API endpoint - fetching from GitHub
   const STAKEDAO_API = "https://raw.githubusercontent.com/stake-dao/api/refs/heads/main/api/strategies/v2/curve/1.json";
-  
+
   // Target StakeDAO Curve pools with their vault addresses
   const TARGET_POOLS = new Map([
     ["ETH+/WETH", "1-0x7d3dB01a4AC4aa27534d2951e58d59992686EA5C"],
@@ -40,78 +42,76 @@ export type Opportunity = {
     ["alETH/frxETH", "1-0xb97AA2c3fed9e2cd1805a6A97546884d362dff33"],
     ["dgnETH/ETH+", "1-0x3F5882a0cd3F2f2436f0e46D13f6ab7286f8ad0e"]
   ]);
-  
-  async function fetchJson<T>(url: string, opts?: RequestInit): Promise<T> {
-    const res = await fetch(url, {
-      ...opts,
-      headers: { accept: "application/json", ...(opts?.headers ?? {}) },
-    });
-    if (!res.ok) throw new Error(`StakeDAO fetch failed ${res.status} for ${url}`);
-    return (await res.json()) as T;
+
+  function log(message: string, data?: unknown): void {
+    console.log(`[${new Date().toISOString()}] [StakeDAO] ${message}`, data ?? "");
   }
-  
+
+  function logError(message: string, error?: unknown): void {
+    console.error(`[${new Date().toISOString()}] [StakeDAO] ${message}`, error ?? "");
+  }
+
+  async function fetchJson<T>(url: string, opts?: RequestInit, timeoutMs = 10_000): Promise<T> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, {
+        signal: controller.signal,
+        ...opts,
+        headers: { accept: "application/json", ...(opts?.headers ?? {}) },
+      });
+      if (!res.ok) throw new Error(`StakeDAO fetch failed ${res.status} for ${url}`);
+      return (await res.json()) as T;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   function strategyTvlUsd(strategy: StakeDAOStrategy): number {
     const tvl = strategy.tvl;
     return typeof tvl === "number" && Number.isFinite(tvl) ? tvl : 0;
   }
-  
+
   function strategyAprPct(strategy: StakeDAOStrategy): number {
     // Use current.total if available, otherwise fall back to minApr
     const apr = strategy.apr?.current?.total ?? strategy.minApr;
     return typeof apr === "number" && Number.isFinite(apr) ? apr : 0;
   }
-  
-  function isTargetStrategy(strategy: StakeDAOStrategy): boolean {
-    if (!strategy.name) return false;
-    const name = strategy.name.trim();
-    return TARGET_POOLS.has(name);
-  }
-  
+
   function isValidStakeDAOStrategy(strategy: StakeDAOStrategy): boolean {
-    if (!isTargetStrategy(strategy)) return false;
+    if (!strategy.name) return false;
+    if (!TARGET_POOLS.has(strategy.name.trim())) return false;
     if (strategyTvlUsd(strategy) <= 0) return false;
     return true;
   }
-  
-  export async function getStakeDAOYields(): Promise<YieldsResponse> {
-    try {
-      // StakeDAO v2 API returns a direct array
-      const strategies = await fetchJson<StakeDAOStrategy[]>(
-        STAKEDAO_API,
-        { cache: "no-store" }
-      );
-  
-      console.log("Total strategies fetched from StakeDAO:", strategies.length);
-  
-      // Filter valid strategies first
-      const validStrategies = strategies.filter(isValidStakeDAOStrategy);
-      console.log("Valid StakeDAO strategies after filtering:", validStrategies.length);
-  
-      // Group duplicates by name and pick the one with highest TVL
+
+  const fetchStakeDAOInternal = unstable_cache(
+    async (): Promise<YieldsResponse> => {
+      const strategies = await fetchJson<StakeDAOStrategy[]>(STAKEDAO_API);
+
+      log(`Fetched ${strategies.length} total strategies`);
+
+      // Single-pass: filter invalid strategies and deduplicate by highest TVL simultaneously
       const strategyMap = new Map<string, StakeDAOStrategy>();
-      
-      validStrategies.forEach((strategy) => {
-          const name = strategy.name.trim();
-          const existing = strategyMap.get(name);
-          
-          // Keep the one with higher TVL
-          if (!existing || strategyTvlUsd(strategy) > strategyTvlUsd(existing)) {
-            strategyMap.set(name, strategy);
-          }
-        });
-  
-      console.log("After deduplication:", strategyMap.size);
-  
+      for (const strategy of strategies) {
+        if (!isValidStakeDAOStrategy(strategy)) continue;
+        const name = strategy.name.trim();
+        const existing = strategyMap.get(name);
+        if (!existing || strategyTvlUsd(strategy) > strategyTvlUsd(existing)) {
+          strategyMap.set(name, strategy);
+        }
+      }
+
+      log(`${strategyMap.size} strategies after filter and dedup`);
+
       const opportunities: Opportunity[] = Array.from(strategyMap.values())
         .map((strategy) => {
           const product = strategy.name;
-          
-          // Get the vault address from our mapping
           const vaultId = TARGET_POOLS.get(product);
           const url = vaultId
             ? `https://www.stakedao.org/strategy?protocol=curve&vault=${vaultId}`
             : "https://www.stakedao.org";
-  
+
           return {
             protocol: "StakeDAO",
             product,
@@ -121,16 +121,23 @@ export type Opportunity = {
           };
         })
         .sort((a, b) => b.tvlUsd - a.tvlUsd);
-  
-      console.log("StakeDAO opportunities found:", opportunities.length);
-      console.log("StakeDAO opportunities:", opportunities);
-  
+
+      log(`${opportunities.length} opportunities found`);
+
       return {
         updatedAt: new Date().toISOString(),
         opportunities,
       };
+    },
+    ['stakedao-yields-data'],
+    { revalidate: 300, tags: ['yields'] }
+  );
+
+  export async function getStakeDAOYields(): Promise<YieldsResponse> {
+    try {
+      return await fetchStakeDAOInternal();
     } catch (error) {
-      console.error("StakeDAO fetch error:", error);
+      logError("fetch error", error);
       return {
         updatedAt: new Date().toISOString(),
         opportunities: [],

@@ -27,10 +27,20 @@ type LlamaPool = {
   apy?: number;
 };
 
-async function fetchJson<T>(url: string, opts?: RequestInit): Promise<T> {
-  const res = await fetch(url, opts);
-  if (!res.ok) throw new Error(`Fetch failed ${res.status} for ${url}`);
-  return (await res.json()) as T;
+function logError(source: string, message: string, error?: unknown): void {
+  console.error(`[${new Date().toISOString()}] [${source}] ${message}`, error ?? "");
+}
+
+async function fetchJson<T>(url: string, opts?: RequestInit, timeoutMs = 10_000): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: controller.signal, ...opts });
+    if (!res.ok) throw new Error(`Fetch failed ${res.status} for ${url}`);
+    return (await res.json()) as T;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function pickBestPool(
@@ -39,16 +49,13 @@ function pickBestPool(
 ): LlamaPool | null {
   const chain = (opts.chain ?? "Ethereum").toLowerCase();
 
-  const candidates = pools
-    .filter((p) => (p.project ?? "").toLowerCase() === opts.project.toLowerCase())
-    .filter((p) => (p.chain ?? "").toLowerCase() === chain)
-    .filter((p) =>
-      opts.symbolIncludes.every((s) =>
-        (p.symbol ?? "").toLowerCase().includes(s.toLowerCase())
-      )
-    )
-    .filter((p) => typeof p.tvlUsd === "number" && Number.isFinite(p.tvlUsd) && p.tvlUsd > 0)
-    .filter((p) => typeof p.apy === "number" && Number.isFinite(p.apy));
+  const candidates = pools.filter((p) =>
+    (p.project ?? "").toLowerCase() === opts.project.toLowerCase() &&
+    (p.chain ?? "").toLowerCase() === chain &&
+    opts.symbolIncludes.every((s) => (p.symbol ?? "").toLowerCase().includes(s.toLowerCase())) &&
+    typeof p.tvlUsd === "number" && Number.isFinite(p.tvlUsd) && p.tvlUsd > 0 &&
+    typeof p.apy === "number" && Number.isFinite(p.apy)
+  );
 
   if (candidates.length === 0) return null;
 
@@ -62,24 +69,26 @@ async function fetchYieldsInternal(): Promise<YieldsResponse> {
   const opportunities: Opportunity[] = [];
 
   try {
-    const [llamaResult, pendleResult, stakeDaoResult, originResult, kelpGainResult] = await Promise.allSettled([
+    // Fetch DeFiLlama alongside other independent sources in parallel.
+    // The result is then forwarded to getOriginYields so it doesn't make a second identical request.
+    const [llamaResult, pendleResult, stakeDaoResult, kelpGainResult] = await Promise.allSettled([
       fetchJson<{ data: LlamaPool[] }>("https://yields.llama.fi/pools", { cache: "no-store" }),
       getPendleYields(),
       getStakeDAOYields(),
-      getOriginYields(),
       getKelpGainYields(),
     ]);
 
-    if (llamaResult.status === "fulfilled") {
-      const pools = llamaResult.value.data ?? [];
+    const llamaPools = llamaResult.status === "fulfilled" ? (llamaResult.value.data ?? []) : [];
+    const [originResult] = await Promise.allSettled([getOriginYields(llamaPools)]);
 
-      const lido = pickBestPool(pools, {
+    if (llamaResult.status === "fulfilled") {
+      const lido = pickBestPool(llamaPools, {
         project: "lido",
         chain: "Ethereum",
         symbolIncludes: ["steth"],
       });
 
-      const rocketPool = pickBestPool(pools, {
+      const rocketPool = pickBestPool(llamaPools, {
         project: "rocket-pool",
         chain: "Ethereum",
         symbolIncludes: ["reth"],
@@ -105,53 +114,53 @@ async function fetchYieldsInternal(): Promise<YieldsResponse> {
         });
       }
 
-      const binanceEth = pickBestPool(pools, {
+      const binanceEth = pickBestPool(llamaPools, {
         project: "binance-staked-eth",
         chain: "Ethereum",
         symbolIncludes: ["wbeth"],
       });
 
-      const aaveEth = pickBestPool(pools, {
+      const aaveEth = pickBestPool(llamaPools, {
         project: "aave-v3",
         chain: "Ethereum",
         symbolIncludes: ["weth"],
       });
 
-      const compoundEth = pickBestPool(pools, {
+      const compoundEth = pickBestPool(llamaPools, {
         project: "compound-v3",
         chain: "Ethereum",
         symbolIncludes: ["eth"],
-      }) || pickBestPool(pools, {
+      }) || pickBestPool(llamaPools, {
         project: "compound-finance",
         chain: "Ethereum",
         symbolIncludes: ["eth"],
       });
 
-      const fraxEth = pickBestPool(pools, {
+      const fraxEth = pickBestPool(llamaPools, {
         project: "frax-ether",
         chain: "Ethereum",
         symbolIncludes: ["sfrxeth"],
-      }) || pickBestPool(pools, {
+      }) || pickBestPool(llamaPools, {
         project: "frax",
         chain: "Ethereum",
         symbolIncludes: ["sfrxeth"],
       });
 
-      const stakeWise = pickBestPool(pools, {
+      const stakeWise = pickBestPool(llamaPools, {
         project: "stakewise",
         chain: "Ethereum",
         symbolIncludes: ["oseth"],
-      }) || pickBestPool(pools, {
+      }) || pickBestPool(llamaPools, {
         project: "stakewise",
         chain: "Ethereum",
         symbolIncludes: ["seth"],
       });
 
-      const meth = pickBestPool(pools, {
+      const meth = pickBestPool(llamaPools, {
         project: "mantle-staked-eth",
         chain: "Ethereum",
         symbolIncludes: ["meth"],
-      }) || pickBestPool(pools, {
+      }) || pickBestPool(llamaPools, {
         project: "mantle-lsd",
         chain: "Ethereum",
         symbolIncludes: ["meth"],
@@ -197,7 +206,7 @@ async function fetchYieldsInternal(): Promise<YieldsResponse> {
         });
       }
 
-      const gearboxEth = pickBestPool(pools, {
+      const gearboxEth = pickBestPool(llamaPools, {
         project: "gearbox",
         chain: "Ethereum",
         symbolIncludes: ["weth"],
@@ -213,35 +222,35 @@ async function fetchYieldsInternal(): Promise<YieldsResponse> {
         });
       }
     } else {
-      console.error("DeFiLlama fetch error:", llamaResult.reason);
+      logError("DeFiLlama", "fetch failed", llamaResult.reason);
     }
 
     if (pendleResult.status === "fulfilled") {
       opportunities.push(...pendleResult.value.opportunities);
     } else {
-      console.error("Pendle fetch error:", pendleResult.reason);
+      logError("Pendle", "fetch failed", pendleResult.reason);
     }
 
     if (stakeDaoResult.status === "fulfilled") {
       opportunities.push(...stakeDaoResult.value.opportunities);
     } else {
-      console.error("StakeDAO fetch error:", stakeDaoResult.reason);
+      logError("StakeDAO", "fetch failed", stakeDaoResult.reason);
     }
 
     if (originResult.status === "fulfilled") {
       opportunities.push(...originResult.value.opportunities);
     } else {
-      console.error("Origin fetch error:", originResult.reason);
+      logError("Origin", "fetch failed", originResult.reason);
     }
 
     if (kelpGainResult.status === "fulfilled") {
       opportunities.push(...kelpGainResult.value.opportunities);
     } else {
-      console.error("Kelp Gain fetch error:", kelpGainResult.reason);
+      logError("KelpGain", "fetch failed", kelpGainResult.reason);
     }
 
   } catch (error) {
-    console.error("Main yields fetch error:", error);
+    logError("yields", "unexpected error in fetchYieldsInternal", error);
   }
 
   if (opportunities.length === 0) {
